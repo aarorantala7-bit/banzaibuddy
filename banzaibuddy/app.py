@@ -17,6 +17,9 @@ from .content import (
     VOICE_PRESETS,
     get_chaos_config,
     pick_advice,
+    pick_german_line,
+    shake_amplitude,
+    should_speak_german,
     pick_greeting,
     pick_idle_quip,
     pick_joke,
@@ -262,6 +265,7 @@ class BanzaiBuddyApp:
         self.menu.add_command(label="Terrible life advice", command=self.action_advice)
         self.menu.add_command(label="Sing a bad song", command=self.action_sing)
         self.menu.add_command(label="Say custom text...", command=self.action_custom_text)
+        self.menu.add_command(label="Random German line", command=self.action_german)
         self.menu.add_separator()
 
         expr_menu = tk.Menu(self.menu, tearoff=0)
@@ -425,6 +429,7 @@ class BanzaiBuddyApp:
         expression: Optional[str] = None,
         pitch: Optional[int] = None,
         rate: Optional[int] = None,
+        lang: Optional[str] = None,
     ) -> None:
         text = text.strip()
         if not text:
@@ -446,7 +451,7 @@ class BanzaiBuddyApp:
                 return
             self.root.after(0, self._on_speech_done)
 
-        self.tts.speak(text, pitch=final_pitch, rate=final_rate, on_done=_done)
+        self.tts.speak(text, pitch=final_pitch, rate=final_rate, on_done=_done, lang=lang)
 
     def _on_speech_done(self) -> None:
         self.physics.speaking = False
@@ -454,7 +459,13 @@ class BanzaiBuddyApp:
         self.bubble.schedule_hide(2200)
         self._render_frame()
 
+    def action_german(self) -> None:
+        self.say_line(pick_german_line(self.rng), expression="banana", lang="de")
+
     def action_joke(self) -> None:
+        if should_speak_german(self.rng):
+            self.action_german()
+            return
         self.say_line(pick_joke(self.rng), expression=pick_random_expression(self.chaos_var.get(), self.rng))
 
     def action_advice(self) -> None:
@@ -589,14 +600,17 @@ class BanzaiBuddyApp:
         # Autonomous idle chatter
         if not self.physics.speaking and not self.physics.dragging and now >= self._next_idle_at:
             self._next_idle_at = now + self.rng.uniform(cfg.idle_min_s, cfg.idle_max_s)
-            self.say_line(pick_idle_quip(cfg.name, self.rng))
+            if should_speak_german(self.rng):
+                self.action_german()
+            else:
+                self.say_line(pick_idle_quip(cfg.name, self.rng))
 
         self._render_frame()
         self._schedule_tick()
 
     def _render_frame(self) -> None:
         cfg = get_chaos_config(self.chaos_var.get())
-        jit = cfg.jitter_px + (3 if self._expression == "vibrating_chaos" else 0)
+        jit = shake_amplitude(cfg.name, self._expression)
         jx = self.rng.randint(-jit, jit) if jit > 0 else 0
         jy = self.rng.randint(-jit, jit) if jit > 0 else 0
 

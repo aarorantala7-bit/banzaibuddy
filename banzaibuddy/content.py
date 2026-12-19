@@ -39,7 +39,7 @@ CHAOS_LEVELS: Dict[str, ChaosConfig] = {
         idle_min_s=14.0,
         idle_max_s=26.0,
         eye_twitch=0.55,
-        jitter_px=2,
+        jitter_px=0,
         pitch_wobble=2,
         expression_weights={
             "stare": 3,
@@ -54,7 +54,7 @@ CHAOS_LEVELS: Dict[str, ChaosConfig] = {
         idle_min_s=6.0,
         idle_max_s=13.0,
         eye_twitch=1.0,
-        jitter_px=5,
+        jitter_px=0,
         pitch_wobble=4,
         expression_weights={
             "stare": 3,
@@ -216,3 +216,40 @@ def pick_idle_quip(level: str, rng: random.Random | None = None) -> str:
 
 def pick_greeting(rng: random.Random | None = None) -> str:
     return (rng or random).choice(GREETINGS)
+
+
+# Strictly harmless goofy German lines (bananas, bratwurst, retro tech, confusion).
+GERMAN_LINES: List[str] = [
+    "Hallo! Ich bin BanzaiBuddy und ich liebe Bananen!",
+    "Wo ist meine Bratwurst? Ich habe sie auf der Diskette gespeichert!",
+    "Das Modem singt wieder: piep, krrr, dudeldü!",
+    "Welches Jahr ist es? Neunzehnhundertneunundneunzig, oder?",
+    "Meine Diskette ist voll mit Bananenrezepten!",
+    "Windows achtundneunzig startet. Bitte warten. Noch warten. Immer noch warten.",
+    "Eine Banane am Tag hält den Bluescreen fern!",
+    "Ich habe mehr Arbeitsspeicher heruntergeladen. Jetzt bin ich sehr klug!",
+    "Bratwurst mit Senf ist das beste Betriebssystem!",
+    "Achtung! Mein linkes Auge hat ein Update installiert!",
+    "Ich bin ein Gorilla aus dem Internet. Leider ohne Internet!",
+    "Wer hat meine Banane auf den Desktop gelegt?",
+    "Kurz mal den Drucker umarmen. Er braucht das!",
+    "Ich habe vergessen, welches Jahr es ist, aber die Bananen sind lecker!",
+]
+
+GERMAN_CHANCE = 0.2
+
+
+def pick_german_line(rng: random.Random | None = None) -> str:
+    return (rng or random).choice(GERMAN_LINES)
+
+
+def should_speak_german(rng: random.Random | None = None, chance: float = GERMAN_CHANCE) -> bool:
+    return (rng or random).random() < chance
+
+
+def shake_amplitude(level: str, expression: str) -> int:
+    """Pixel jitter: steady by default, shaking only during vibrating_chaos."""
+    base = get_chaos_config(level).jitter_px
+    if expression == "vibrating_chaos":
+        return base + (4 if level == "Full Cursed" else 3)
+    return base

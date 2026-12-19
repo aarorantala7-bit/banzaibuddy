@@ -42,11 +42,54 @@ def estimate_duration_seconds(text: str, rate: int = 0) -> float:
     return max(0.7, min(18.0, (words / wps) + 0.35))
 
 
+def _find_voice_for_lang(speaker, lang: Optional[str]):
+    """Return an installed SAPI voice token matching lang (e.g. "de"), else None."""
+    if not lang or speaker is None:
+        return None
+    lang = lang.lower()
+    lcids = {"de": {"407", "807", "c07"}}.get(lang, set())
+    words = {"de": ("de-", "german", "deutsch")}.get(lang, (lang + "-",))
+    try:
+        voices = speaker.GetVoices()
+        count = int(voices.Count)
+    except Exception:
+        return None
+    for i in range(count):
+        try:
+            v = voices.Item(i)
+            try:
+                code = str(v.GetAttribute("Language") or "").lower()
+            except Exception:
+                code = ""
+            if any(c in code.split(";") for c in lcids):
+                return v
+            desc = str(v.GetDescription() or "").lower()
+            if any(w in desc for w in words):
+                return v
+        except Exception:
+            continue
+    return None
+
+
+def _select_voice_for_lang(speaker, lang: Optional[str]):
+    """Switch speaker to a lang voice if installed. Returns the previous voice to restore, or None."""
+    voice = _find_voice_for_lang(speaker, lang)
+    if voice is None:
+        return None
+    try:
+        previous = speaker.Voice
+        speaker.Voice = voice
+        return previous
+    except Exception:
+        return None
+
+
 @dataclass
 class _SpeechJob:
     segments: List[Tuple[str, int, int]]
     on_segment_start: Optional[Callable[[int, str], None]] = None
     on_all_done: Optional[Callable[[], None]] = None
+    lang: Optional[str] = None
 
 
 class TTSController:
@@ -108,6 +151,7 @@ class TTSController:
         rate: Optional[int] = None,
         on_start: Optional[Callable[[], None]] = None,
         on_done: Optional[Callable[[], None]] = None,
+        lang: Optional[str] = None,
     ) -> None:
         p = self.pitch if pitch is None else clamp_pitch(pitch)
         r = self.rate if rate is None else clamp_rate(rate)
@@ -115,6 +159,7 @@ class TTSController:
             [(str(text), p, r)],
             on_segment_start=(lambda _i, _t: on_start()) if on_start else None,
             on_all_done=on_done,
+            lang=lang,
         )
 
     def speak_sequence(
@@ -122,6 +167,7 @@ class TTSController:
         segments: List[Tuple[str, int, int]],
         on_segment_start: Optional[Callable[[int, str], None]] = None,
         on_all_done: Optional[Callable[[], None]] = None,
+        lang: Optional[str] = None,
     ) -> None:
         self.stop_speaking()
         self._cancel_event.clear()
@@ -129,6 +175,7 @@ class TTSController:
             segments=segments,
             on_segment_start=on_segment_start,
             on_all_done=on_all_done,
+            lang=lang,
         )
         self._queue.put(job)
 
@@ -193,7 +240,7 @@ class TTSController:
                 if self.muted or voice is None:
                     self._simulate_speech(text, rate)
                 else:
-                    self._speak_sapi(voice, text, pitch, rate)
+                    self._speak_sapi(voice, text, pitch, rate, job.lang)
         finally:
             with self._lock:
                 self._speaking = False
@@ -203,7 +250,8 @@ class TTSController:
                 except Exception:
                     pass
 
-    def _speak_sapi(self, voice, text: str, pitch: int, rate: int) -> None:
+    def _speak_sapi(self, voice, text: str, pitch: int, rate: int, lang: Optional[str] = None) -> None:
+        previous = _select_voice_for_lang(voice, lang)
         try:
             voice.Rate = clamp_rate(rate)
             xml_payload = build_sapi_xml(text, pitch)
@@ -223,6 +271,12 @@ class TTSController:
                     break
         except Exception:
             self._simulate_speech(text, rate)
+        finally:
+            if previous is not None:
+                try:
+                    voice.Voice = previous
+                except Exception:
+                    pass
 
     def _simulate_speech(self, text: str, rate: int) -> None:
         duration = estimate_duration_seconds(text, rate)
