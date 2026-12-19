@@ -206,5 +206,79 @@ class TestWanderPhysics(unittest.TestCase):
             self.assertEqual(wc.step(0.05, chaos_level="Full Cursed"), pos0)
 
 
+class _MockVoice:
+    def __init__(self, desc, lang):
+        self._d, self._l = desc, lang
+
+    def GetDescription(self):
+        return self._d
+
+    def GetAttribute(self, name):
+        return self._l if name == "Language" else ""
+
+
+class _MockVoices:
+    def __init__(self, voices):
+        self._v = voices
+        self.Count = len(voices)
+
+    def Item(self, i):
+        return self._v[i]
+
+
+class _MockSpeaker:
+    def __init__(self, voices):
+        self._voices = _MockVoices(voices)
+        self.Voice = voices[0] if voices else None
+
+    def GetVoices(self):
+        return self._voices
+
+
+class TestJitterAndGerman(unittest.TestCase):
+    def test_idle_jitter_zero_and_chaos_shakes(self) -> None:
+        for lvl in ("Chill", "Unhinged", "Full Cursed"):
+            self.assertEqual(content.get_chaos_config(lvl).jitter_px, 0)
+            self.assertEqual(content.shake_amplitude(lvl, "smug"), 0)
+            self.assertGreater(content.shake_amplitude(lvl, "vibrating_chaos"), 0)
+
+    def test_german_lines_and_helpers(self) -> None:
+        self.assertTrue(12 <= len(content.GERMAN_LINES) <= 15)
+        for line in content.GERMAN_LINES:
+            self.assertTrue(line.strip())
+        self.assertIn(content.pick_german_line(random.Random(1)), content.GERMAN_LINES)
+        hits = sum(content.should_speak_german(random.Random(i)) for i in range(2000))
+        self.assertTrue(250 < hits < 550)
+        app_src = (PKG_DIR / "app.py").read_text(encoding="utf-8")
+        self.assertIn("Random German line", app_src)
+        self.assertIn("def action_german", app_src)
+
+    def test_find_voice_for_lang(self) -> None:
+        en = _MockVoice("Microsoft David Desktop - English (United States)", "409")
+        de = _MockVoice("Microsoft Hedda Desktop - German", "407")
+        sp = _MockSpeaker([en, de])
+        self.assertIs(tts._find_voice_for_lang(sp, "de"), de)
+        prev = tts._select_voice_for_lang(sp, "de")
+        self.assertIs(prev, en)
+        self.assertIs(sp.Voice, de)
+        only_en = _MockSpeaker([en])
+        self.assertIsNone(tts._find_voice_for_lang(only_en, "de"))
+        self.assertIsNone(tts._select_voice_for_lang(only_en, "de"))
+        self.assertIs(only_en.Voice, en)
+        self.assertIsNone(tts._find_voice_for_lang(None, "de"))
+
+    def test_fallback_speak_german(self) -> None:
+        ctrl = tts.TTSController(rate=10, force_fallback=True)
+        try:
+            done = []
+            ctrl.speak("Hallo Banane!", lang="de", on_done=lambda: done.append(True))
+            deadline = time.monotonic() + 3.0
+            while not done and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(done)
+        finally:
+            ctrl.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()
